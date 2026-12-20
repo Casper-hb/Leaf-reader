@@ -3,36 +3,68 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#17191d">
-  <meta name="description" content="Leaf — your private, offline PDF bookshelf.">
-  <title>Leaf — My Library</title>
+  <meta name="theme-color" content="#111713">
+  <title>Leaf — PDF Library</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><div class="brand-mark">L</div><div><div class="brand-name">Leaf</div><div class="brand-sub">YOUR PERSONAL LIBRARY</div></div></div>
-    <button class="icon-btn" id="searchToggle" aria-label="Search">⌕</button>
-  </header>
-  <main>
-    <section class="welcome">
-      <div><p class="eyebrow">A QUIETER WAY TO READ</p><h1>Your library,<br><span>your rules.</span></h1></div>
-      <div class="stats"><div><strong id="bookCount">0</strong><small>BOOKS</small></div><div><strong id="storageLabel">LOCAL</strong><small>STORAGE</small></div></div>
-    </section>
-    <section id="searchArea" class="search-area hidden"><input id="searchInput" type="search" placeholder="Search your library…" autocomplete="off"></section>
-    <section class="section-head"><div><p class="eyebrow">COLLECTION</p><h2>My books</h2></div><span class="local-pill"><i></i> ON DEVICE</span></section>
-    <div id="bookGrid" class="book-grid"></div>
-    <div id="emptyState" class="empty-state">
-      <div class="empty-art"><div class="empty-book b1"></div><div class="empty-book b2"></div><div class="empty-book b3"></div></div>
-      <h3>Your bookshelf is waiting.</h3>
-      <p>Import a PDF from your phone. Your files stay on this device.</p>
-      <button class="primary-btn" id="emptyImport">＋ Import your first PDF</button>
+    <button class="brand" id="homeBtn" aria-label="Leaf home"><span class="leafmark">✦</span><span>leaf</span></button>
+    <div class="top-actions">
+      <button class="iconbtn" id="themeBtn" title="Change theme">◐</button>
+      <button class="iconbtn" id="searchBtn" title="Search books">⌕</button>
     </div>
-    <section class="privacy-note"><span class="lock">⌑</span><div><strong>Private by design</strong><p>Your PDFs are stored on this device. Leaf doesn't upload or share them.</p></div></section>
+  </header>
+
+  <main id="libraryView" class="screen">
+    <section class="welcome">
+      <div><p class="eyebrow">YOUR PERSONAL LIBRARY</p><h1>Read at your pace.</h1><p class="muted">Your books stay on this device.</p></div>
+      <div class="plant">✳</div>
+    </section>
+    <div class="library-tools">
+      <input id="searchInput" class="search hidden" type="search" placeholder="Search your library…">
+      <div class="section-heading"><h2>My bookshelf</h2><span id="bookCount" class="muted small">0 books</span></div>
+      <label class="import-btn">＋ Add PDFs<input id="fileInput" type="file" accept="application/pdf,.pdf" multiple hidden></label>
+    </div>
+    <div id="bookGrid" class="book-grid"></div>
+    <div id="emptyState" class="empty"><div class="empty-icon">▤</div><h3>Your shelf is waiting</h3><p>Import a PDF from your phone to start reading.</p></div>
+    <p class="footnote">Private by design · No account · No ads</p>
   </main>
-  <button class="floating-add" id="importBtn" aria-label="Import PDF">＋ <span>Import PDF</span></button>
-  <input id="fileInput" type="file" accept="application/pdf,.pdf" multiple hidden>
-  <div id="toast" class="toast" role="status"></div>
+
+  <main id="readerView" class="reader hidden">
+    <div class="reader-head">
+      <button id="backBtn" class="iconbtn">←</button>
+      <div class="reader-title"><strong id="readerBookTitle">Book</strong><span id="pageStatus" class="muted small">Page 1</span></div>
+      <button id="bookmarkBtn" class="iconbtn" title="Bookmark page">♧</button>
+    </div>
+    <div class="reader-toolbar">
+      <button class="tool active" data-tool="pan">Read</button>
+      <button class="tool" data-tool="pen">Pen</button>
+      <button class="tool" data-tool="highlight">Highlight</button>
+      <button class="tool" data-tool="note">Note</button>
+      <button class="tool" data-tool="eraser">Eraser</button>
+      <select id="inkColor" aria-label="Ink colour"><option value="#f4d35e">Yellow</option><option value="#72d6a0">Green</option><option value="#78b7ff">Blue</option><option value="#ff8f9b">Pink</option></select>
+      <button id="undoBtn" class="tool">Undo</button>
+    </div>
+    <div class="page-stage" id="pageStage">
+      <div class="page-wrap" id="pageWrap">
+        <canvas id="pdfCanvas"></canvas>
+        <canvas id="inkCanvas"></canvas>
+      </div>
+      <div id="loading" class="loading">Opening your book…</div>
+    </div>
+    <div class="reader-bottom">
+      <button id="prevPage" class="navbtn">‹</button>
+      <input id="pageInput" type="number" min="1" value="1" aria-label="Page number">
+      <span class="muted small" id="totalPages">/ —</span>
+      <button id="nextPage" class="navbtn">›</button>
+      <span class="spacer"></span>
+      <button id="zoomOut" class="navbtn">−</button><span id="zoomLabel" class="small">100%</span><button id="zoomIn" class="navbtn">＋</button>
+    </div>
+    <section id="notesPanel" class="notes-panel hidden"><div class="notes-head"><strong>Notes on this page</strong><button id="closeNotes" class="iconbtn">×</button></div><textarea id="noteText" placeholder="Write a note…"></textarea><button id="saveNote" class="save-btn">Save note</button><div id="notesList"></div></section>
+  </main>
+  <div id="toast" class="toast"></div>
   <script src="app.js"></script>
 </body>
 </html>
