@@ -1,135 +1,89 @@
+
 const DB_NAME = "leaf-library";
-const BOOK_STORE = "books";
 
 document.body.innerHTML = `
-  <div id="leaf-check" style="
-    background:#111713;color:white;min-height:100vh;
-    padding:25px;font:16px system-ui;box-sizing:border-box">
-    <h1 style="color:#72d6a0">Leaf Storage Check</h1>
-    <p id="status">Checking your existing library...</p>
-    <div id="results"></div>
-  </div>
-`;
+<div style="background:#111713;color:white;min-height:100vh;padding:24px;font:16px system-ui">
+  <h2 style="color:#72d6a0">Leaf — Storage Inspector</h2>
+  <p id="status">Opening existing database...</p>
+  <div id="results"></div>
+</div>`;
 
-function show(lines) {
-  const box = document.getElementById("results");
-  box.innerHTML = "";
-  lines.forEach(line => {
-    const p = document.createElement("p");
-    p.textContent = line;
-    box.appendChild(p);
-  });
+const status = document.getElementById("status");
+const results = document.getElementById("results");
+
+function show(message) {
+  results.innerHTML += `<p>${message}</p>`;
 }
 
-async function checkLibrary() {
-  try {
-    if (!indexedDB.databases) {
-      show([
-        "This browser cannot safely list databases.",
-        "No database was opened or changed."
-      ]);
-      return;
-    }
-
+try {
+  if (!indexedDB.databases) {
+    status.textContent = "Database inspection is not supported by this browser.";
+  } else {
     const databases = await indexedDB.databases();
+    const found = databases.find(db => db.name === DB_NAME);
 
-    show([
-      "Current website: " + location.origin,
-      "Databases found:"
-    ]);
+    if (!found) {
+      status.textContent = "Database not found on this website.";
+    } else {
+      status.textContent = "Database found. Checking its contents...";
 
-    databases.forEach(db => {
-      const p = document.createElement("p");
-      p.textContent = db.name + " (version " + db.version + ")";
-      document.getElementById("results").appendChild(p);
-    });
+      const request = indexedDB.open(DB_NAME);
 
-    const existing = databases.find(
-      db => db.name === DB_NAME
-    );
+      request.onupgradeneeded = () => {
+        request.transaction.abort();
+      };
 
-    if (!existing) {
-      show([
-        "Current website: " + location.origin,
-        "RESULT: leaf-library was not found.",
-        "No database was created or changed."
-      ]);
-      return;
-    }
+      request.onerror = () => {
+        status.textContent = "Could not safely open the existing database.";
+        show(request.error?.message || "Unknown error");
+      };
 
-    const request = indexedDB.open(DB_NAME);
-
-    request.onupgradeneeded = () => {
-      request.transaction.abort();
-      show(["Unexpected database upgrade request. Stopped to protect your data."]);
-    };
-
-    request.onerror = () => {
-      show(["Could not open existing database: " + request.error]);
-    };
-
-    request.onsuccess = async () => {
-      const db = request.result;
-
-      try {
+      request.onsuccess = () => {
+        const db = request.result;
         const stores = Array.from(db.objectStoreNames);
 
-        if (!stores.includes(BOOK_STORE)) {
-          show([
-            "Database found!",
-            "But it has no books store.",
-            "Stores: " + stores.join(", ")
-          ]);
+        show("<b>Database version:</b> " + db.version);
+        show("<b>Stores:</b> " + (stores.join(", ") || "None"));
+
+        if (!stores.includes("books")) {
+          status.textContent = "Database opened, but no books store was found.";
           db.close();
           return;
         }
 
-        const transaction = db.transaction(
-          BOOK_STORE, "readonly"
-        );
+        const transaction = db.transaction("books", "readonly");
+        const requestBooks = transaction.objectStore("books").getAll();
 
-        const getRequest = transaction
-          .objectStore(BOOK_STORE).getAll();
+        requestBooks.onsuccess = () => {
+          const books = requestBooks.result || [];
 
-        getRequest.onsuccess = () => {
-          const books = getRequest.result || [];
-
-          const lines = [
-            "RESULT: Existing database found!",
-            "Website: " + location.origin,
-            "Stores: " + stores.join(", "),
-            "PDF records found: " + books.length
-          ];
+          status.textContent = "Inspection complete.";
+          show("<b>Books in library:</b> " + books.length);
 
           books.forEach((book, index) => {
-            lines.push(
-              (index + 1) + ". " + book.name +
-              " (" + ((book.size || 0) / 1048576).toFixed(2) + " MB)"
+            show(
+              (index + 1) + ". " +
+              (book.name || "Unnamed PDF") +
+              " — " +
+              (book.size ? (book.size / 1024 / 1024).toFixed(2) + " MB" : "Size unknown")
             );
           });
 
-          lines.push("This was a read-only check.");
-          show(lines);
+          if (books.length === 0) {
+            show("The books store is currently empty.");
+          }
           db.close();
         };
 
-        getRequest.onerror = () => {
-          show(["Could not read the books store."]);
+        requestBooks.onerror = () => {
+          status.textContent = "Could not read the books store.";
+          show(requestBooks.error?.message || "Unknown error");
           db.close();
         };
-
-      } catch (error) {
-        show(["Reading error: " + error.message]);
-        db.close();
-      }
-    };
-
-  } catch (error) {
-    show([
-      "Diagnostic error: " + error.message,
-      "No intentional deletion or modification was performed."
-    ]);
+      };
+    }
   }
+} catch (error) {
+  status.textContent = "Inspection failed.";
+  show(error.message);
 }
-
-checkLibrary();
