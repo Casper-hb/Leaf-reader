@@ -1,61 +1,39 @@
-const DB_NAME = "leaf-library";
-const STORE = "books";
-let db;
-const grid = document.getElementById("bookGrid");
-const empty = document.getElementById("emptyState");
-const count = document.getElementById("bookCount");
-const fileInput = document.getElementById("fileInput");
-const toastEl = document.getElementById("toast");
-const colors = [
-  ["#456451","#263d31"],["#76505a","#49323a"],["#465b75","#293d55"],
-  ["#8b704d","#57452f"],["#526d70","#30484b"],["#765e83","#483752"]
-];
-function toast(message){toastEl.textContent=message;toastEl.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>toastEl.classList.remove("show"),2600)}
-function openDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>{const store=req.result.createObjectStore(STORE,{keyPath:"id",autoIncrement:true});store.createIndex("name","name",{unique:false})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-function allBooks(){return new Promise((resolve,reject)=>{const req=db.transaction(STORE).objectStore(STORE).getAll();req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-function saveBook(book){return new Promise((resolve,reject)=>{const req=db.transaction(STORE,"readwrite").objectStore(STORE).add(book);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-function deleteBook(id){return new Promise((resolve,reject)=>{const req=db.transaction(STORE,"readwrite").objectStore(STORE).delete(id);req.onsuccess=resolve;req.onerror=()=>reject(req.error)})}
-function safeTitle(name){return name.replace(/\.pdf$/i,"").replace(/[_-]+/g," ").trim()||"Untitled PDF"}
-function render(books,filter=""){
-  grid.innerHTML="";
-  const visible=books.filter(b=>b.name.toLowerCase().includes(filter.toLowerCase()));
-  count.textContent=books.length;
-  empty.classList.toggle("hidden",visible.length>0 || filter.length>0);
-  if(filter && visible.length===0){grid.innerHTML='<p class="empty-state" style="grid-column:1/-1">No matching books found.</p>';return}
-  visible.forEach((book,index)=>{
-    const card=document.createElement("article");card.className="book-card";
-    const open=document.createElement("button");open.className="book-open";
-    const cover=document.createElement("div");cover.className="cover";
-    const [c1,c2]=colors[index%colors.length];cover.style.background=`linear-gradient(145deg,${c1},${c2})`;
-    const kicker=document.createElement("span");kicker.className="cover-kicker";kicker.textContent="LEAF LIBRARY";
-    const title=document.createElement("strong");title.className="cover-title";title.textContent=safeTitle(book.name);
-    const foot=document.createElement("span");foot.className="cover-foot";foot.textContent="PDF DOCUMENT";
-    cover.append(kicker,title,foot);open.append(cover);
-    open.addEventListener("click",()=>{const url=URL.createObjectURL(book.blob);const tab=window.open(url,"_blank");if(!tab){const a=document.createElement("a");a.href=url;a.download=book.name;a.click()}toast("Opening "+safeTitle(book.name))});
-    const label=document.createElement("div");label.className="book-title";label.textContent=safeTitle(book.name);
-    const meta=document.createElement("p");meta.className="book-meta";meta.textContent=formatSize(book.size);
-    const del=document.createElement("button");del.className="delete-btn";del.textContent="×";del.setAttribute("aria-label","Remove "+book.name);
-    del.addEventListener("click",async()=>{if(confirm("Remove this PDF from Leaf? The original file on your phone will not be deleted.")){await deleteBook(book.id);await refresh();toast("Removed from your Leaf library")}});
-    card.append(del,open,label,meta);grid.append(card);
-  });
-}
-function formatSize(bytes){if(!bytes)return"PDF";const mb=bytes/1048576;return mb>=1?mb.toFixed(1)+" MB":Math.max(1,Math.round(bytes/1024))+" KB"}
-async function refresh(){const books=await allBooks();render(books,document.getElementById("searchInput").value)}
-async function importFiles(files){
-  let added=0;
-  for(const file of files){
-    if(file.type!=="application/pdf"&&!file.name.toLowerCase().endsWith(".pdf"))continue;
-    try{await saveBook({name:file.name,size:file.size,type:"application/pdf",blob:file,addedAt:Date.now()});added++}
-    catch(e){console.error(e);toast("Could not save "+file.name+". Check available storage.");}
-  }
-  await refresh();
-  if(added)toast(added+" PDF"+(added===1?"":"s")+" added to your library");
-  fileInput.value="";
-}
-document.getElementById("importBtn").addEventListener("click",()=>fileInput.click());
-document.getElementById("emptyImport").addEventListener("click",()=>fileInput.click());
-fileInput.addEventListener("change",e=>importFiles([...e.target.files]));
-document.getElementById("searchToggle").addEventListener("click",()=>{document.getElementById("searchArea").classList.toggle("hidden");document.getElementById("searchInput").focus()});
-document.getElementById("searchInput").addEventListener("input",refresh);
-(async()=>{try{db=await openDB();await refresh()}catch(e){console.error(e);toast("Local storage could not start in this browser.")}})();
-if("serviceWorker" in navigator && location.protocol.startsWith("http")){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(console.error))}
+/* Leaf v2 — keeps the original IndexedDB database and books store intact. */
+const DB_NAME="leaf-library", DB_VERSION=2, BOOK_STORE="books", ANNO_STORE="annotations";
+let db, books=[], currentBook=null, pdfDoc=null, pageNum=1, zoom=1, activeTool="pan", ink=[], pageAnnotations={}, drawing=false, lastPoint=null, toastTimer;
+const $=id=>document.getElementById(id);
+function notify(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2300)}
+function openDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,DB_VERSION);req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains(BOOK_STORE))d.createObjectStore(BOOK_STORE,{keyPath:"id",autoIncrement:true});if(!d.objectStoreNames.contains(ANNO_STORE))d.createObjectStore(ANNO_STORE,{keyPath:"key"});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+function tx(store,mode="readonly"){return db.transaction(store,mode).objectStore(store)}
+function getAll(store){return new Promise((resolve,reject)=>{const r=tx(store).getAll();r.onsuccess=()=>resolve(r.result||[]);r.onerror=()=>reject(r.error)})}
+function put(store,obj){return new Promise((resolve,reject)=>{const r=tx(store,"readwrite").put(obj);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+function del(store,key){return new Promise((resolve,reject)=>{const r=tx(store,"readwrite").delete(key);r.onsuccess=resolve;r.onerror=()=>reject(r.error)})}
+function showLibrary(){$("libraryView").classList.remove("hidden");$("readerView").classList.add("hidden");currentBook=null;pdfDoc=null}
+function renderBooks(){const grid=$("bookGrid"),q=$("searchInput").value.toLowerCase();grid.innerHTML="";const shown=books.filter(b=>b.name.toLowerCase().includes(q));$("bookCount").textContent=`${books.length} ${books.length===1?"book":"books"}`;$("emptyState").classList.toggle("hidden",books.length>0);shown.forEach(book=>{const card=document.createElement("article");card.className="book-card";const cover=document.createElement("div");cover.className="book-cover";cover.textContent="▤";const name=document.createElement("div");name.className="book-name";name.textContent=book.name;const meta=document.createElement("div");meta.className="book-meta";meta.textContent=`${(book.size/1048576).toFixed(1)} MB`;const remove=document.createElement("button");remove.className="delete-book";remove.textContent="×";remove.title="Remove PDF";remove.onclick=async e=>{e.stopPropagation();if(confirm(`Remove “${book.name}” from Leaf?`)){await del(BOOK_STORE,book.id);books=books.filter(x=>x.id!==book.id);renderBooks();notify("Book removed from Leaf")}};card.append(cover,name,meta,remove);card.onclick=()=>openBook(book);grid.append(card)})}
+async function refreshBooks(){books=await getAll(BOOK_STORE);renderBooks()}
+$("fileInput").addEventListener("change",async e=>{for(const file of [...e.target.files]){if(file.type!=="application/pdf"&&!file.name.toLowerCase().endsWith(".pdf"))continue;await put(BOOK_STORE,{name:file.name,size:file.size,type:"application/pdf",blob:file,addedAt:Date.now()})}e.target.value="";await refreshBooks();notify("PDF added to your bookshelf")});
+$("searchBtn").onclick=()=>{$("searchInput").classList.toggle("hidden");if(!$("searchInput").classList.contains("hidden"))$("searchInput").focus()};
+$("searchInput").oninput=renderBooks;$("homeBtn").onclick=showLibrary;$("backBtn").onclick=showLibrary;
+let themeIndex=0;$("themeBtn").onclick=()=>{themeIndex=(themeIndex+1)%3;document.body.classList.remove("light","sepia");if(themeIndex===1)document.body.classList.add("light");if(themeIndex===2)document.body.classList.add("sepia");notify(["Dark","Light","Sepia"][themeIndex]+" theme")};
+async function loadPdfJs(){if(window.pdfjsLib)return window.pdfjsLib;const mod=await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");mod.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";window.pdfjsLib=mod;return mod}
+async function openBook(book){currentBook=book;$("libraryView").classList.add("hidden");$("readerView").classList.remove("hidden");$("readerBookTitle").textContent=book.name;$("loading").classList.remove("hidden");try{const lib=await loadPdfJs();pdfDoc=await lib.getDocument({data:await book.blob.arrayBuffer()}).promise;$("totalPages").textContent=`/ ${pdfDoc.numPages}`;const saved=await getAll(ANNO_STORE);const record=saved.find(a=>a.key===`book:${book.id}`);pageAnnotations=record?.pages||{};pageNum=Math.min(record?.lastPage||1,pdfDoc.numPages);zoom=1;await renderPage()}catch(err){console.error(err);notify("Could not open PDF. Connect to the internet once to load the reader engine.");$("loading").textContent="Unable to open this PDF. Check your connection and try again."}}
+async function persist(){if(!currentBook)return;await put(ANNO_STORE,{key:`book:${currentBook.id}`,pages:pageAnnotations,lastPage:pageNum})}
+async function renderPage(){if(!pdfDoc)return;$("loading").classList.remove("hidden");const page=await pdfDoc.getPage(pageNum);const stage=$("pageStage");const base=page.getViewport({scale:1});const available=Math.max(220,stage.clientWidth-24);const fit=Math.min(available/base.width,1.5);const viewport=page.getViewport({scale:fit*zoom});const canvas=$("pdfCanvas"),ctx=canvas.getContext("2d");canvas.width=Math.floor(viewport.width);canvas.height=Math.floor(viewport.height);canvas.style.width=`${viewport.width}px`;canvas.style.height=`${viewport.height}px`;const inkCanvas=$("inkCanvas");inkCanvas.width=canvas.width;inkCanvas.height=canvas.height;inkCanvas.style.width=canvas.style.width;inkCanvas.style.height=canvas.style.height;$("pageWrap").style.width=canvas.style.width;$("pageWrap").style.height=canvas.style.height;await page.render({canvasContext:ctx,viewport}).promise;$("pageInput").value=pageNum;$("pageStatus").textContent=`Page ${pageNum} of ${pdfDoc.numPages}`;$("zoomLabel").textContent=`${Math.round(zoom*100)}%`;ink=pageAnnotations[pageNum]||[];redrawInk();$("loading").classList.add("hidden");await persist()}
+function redrawInk(){const c=$("inkCanvas"),ctx=c.getContext("2d");ctx.clearRect(0,0,c.width,c.height);for(const item of ink){ctx.strokeStyle=item.color;ctx.fillStyle=item.color;ctx.lineWidth=item.width;ctx.lineCap="round";ctx.lineJoin="round";if(item.kind==="dot"){ctx.beginPath();ctx.arc(item.points[0].x*c.width,item.points[0].y*c.height,item.width/2,0,Math.PI*2);ctx.fill()}else{ctx.beginPath();item.points.forEach((p,i)=>{const x=p.x*c.width,y=p.y*c.height;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()}}}
+function setTool(tool){activeTool=tool;document.querySelectorAll("[data-tool]").forEach(b=>b.classList.toggle("active",b.dataset.tool===tool));$("inkCanvas").style.pointerEvents=tool==="pan"?"none":"auto"}
+document.querySelectorAll("[data-tool]").forEach(b=>b.onclick=()=>{setTool(b.dataset.tool);if(b.dataset.tool==="note")openNotes()});
+function point(e){const r=$("inkCanvas").getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
+$("inkCanvas").addEventListener("pointerdown",e=>{if(activeTool==="pan"||activeTool==="note")return;drawing=true;$("inkCanvas").setPointerCapture(e.pointerId);lastPoint=point(e);if(activeTool==="eraser"){ink=ink.filter(item=>{const p=item.points[0];return Math.hypot(p.x-lastPoint.x,p.y-lastPoint.y)>.035});redrawInk();pageAnnotations[pageNum]=ink;persist();return}ink.push({kind:"path",color:activeTool==="highlight"?$("inkColor").value+"88":$("inkColor").value,width:(activeTool==="highlight"?22:3)/$("inkCanvas").width,points:[lastPoint]});redrawInk()});
+$("inkCanvas").addEventListener("pointermove",e=>{if(!drawing||activeTool==="eraser")return;const p=point(e);ink[ink.length-1].points.push(p);lastPoint=p;redrawInk()});
+function finishDraw(){if(!drawing)return;drawing=false;pageAnnotations[pageNum]=ink;persist()}
+$("inkCanvas").addEventListener("pointerup",finishDraw);$("inkCanvas").addEventListener("pointercancel",finishDraw);
+$("prevPage").onclick=()=>{if(pageNum>1){pageNum--;renderPage()}};$("nextPage").onclick=()=>{if(pdfDoc&&pageNum<pdfDoc.numPages){pageNum++;renderPage()}};$("pageInput").onchange=()=>{if(!pdfDoc)return;pageNum=Math.max(1,Math.min(pdfDoc.numPages,Number($("pageInput").value)||1));renderPage()};$("zoomIn").onclick=()=>{zoom=Math.min(2.5,zoom+.15);renderPage()};$("zoomOut").onclick=()=>{zoom=Math.max(.55,zoom-.15);renderPage()};
+$("undoBtn").onclick=()=>{ink.pop();pageAnnotations[pageNum]=ink;redrawInk();persist()};
+$("bookmarkBtn").onclick=()=>{openNotes();$("noteText").value=`Bookmark — page ${pageNum}`;notify(`Page ${pageNum} ready to bookmark in notes`)};
+function openNotes(){$("notesPanel").classList.remove("hidden");renderNotes()}
+$("closeNotes").onclick=()=>$("notesPanel").classList.add("hidden");
+$("saveNote").onclick=async()=>{const value=$("noteText").value.trim();if(!value)return;const key=`book:${currentBook.id}`;const saved=await getAll(ANNO_STORE);const rec=saved.find(a=>a.key===key)||{key,pages:{},lastPage:pageNum};rec.pages[pageNum]=rec.pages[pageNum]||[];rec.pages[pageNum].push({kind:"note",text:value});rec.lastPage=pageNum;await put(ANNO_STORE,rec);pageAnnotations=rec.pages;$("noteText").value="";renderNotes();notify("Note saved separately in Leaf")};
+async function renderNotes(){if(!currentBook)return;const rec=(await getAll(ANNO_STORE)).find(a=>a.key===`book:${currentBook.id}`);const notes=(rec?.pages?.[pageNum]||[]).filter(x=>x.kind==="note");$("notesList").innerHTML="";notes.forEach(n=>{const d=document.createElement("div");d.className="note-item";d.textContent=n.text;$("notesList").append(d)})}
+window.addEventListener("resize",()=>{if(pdfDoc&& !$("readerView").classList.contains("hidden"))renderPage()});
+(async()=>{try{db=await openDB();await refreshBooks()}catch(e){console.error(e);notify("Could not open Leaf library")}})();
+if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
