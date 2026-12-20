@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#17191d">
+  <meta name="description" content="Leaf — your private, offline PDF bookshelf.">
+  <title>Leaf — My Library</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark">L</div><div><div class="brand-name">Leaf</div><div class="brand-sub">YOUR PERSONAL LIBRARY</div></div></div>
+    <button class="icon-btn" id="searchToggle" aria-label="Search">⌕</button>
+  </header>
+  <main>
+    <section class="welcome">
+      <div><p class="eyebrow">A QUIETER WAY TO READ</p><h1>Your library,<br><span>your rules.</span></h1></div>
+      <div class="stats"><div><strong id="bookCount">0</strong><small>BOOKS</small></div><div><strong id="storageLabel">LOCAL</strong><small>STORAGE</small></div></div>
+    </section>
+    <section id="searchArea" class="search-area hidden"><input id="searchInput" type="search" placeholder="Search your library…" autocomplete="off"></section>
+    <section class="section-head"><div><p class="eyebrow">COLLECTION</p><h2>My books</h2></div><span class="local-pill"><i></i> ON DEVICE</span></section>
+    <div id="bookGrid" class="book-grid"></div>
+    <div id="emptyState" class="empty-state">
+      <div class="empty-art"><div class="empty-book b1"></div><div class="empty-book b2"></div><div class="empty-book b3"></div></div>
+      <h3>Your bookshelf is waiting.</h3>
+      <p>Import a PDF from your phone. Your files stay on this device.</p>
+      <button class="primary-btn" id="emptyImport">＋ Import your first PDF</button>
+    </div>
+    <section class="privacy-note"><span class="lock">⌑</span><div><strong>Private by design</strong><p>Your PDFs are stored on this device. Leaf doesn't upload or share them.</p></div></section>
+  </main>
+  <button class="floating-add" id="importBtn" aria-label="Import PDF">＋ <span>Import PDF</span></button>
+  <input id="fileInput" type="file" accept="application/pdf,.pdf" multiple hidden>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>

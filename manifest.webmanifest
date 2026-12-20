@@ -1,0 +1,14 @@
+{
+  "name": "Leaf — Offline PDF Library",
+  "short_name": "Leaf",
+  "description": "Your private, offline PDF bookshelf.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17191d",
+  "theme_color": "#17191d",
+  "orientation": "portrait",
+  "icons": [
+    {"src":"leaf-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}
+  ]
+}
